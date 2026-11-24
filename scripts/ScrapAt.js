@@ -26,7 +26,8 @@ require('./scenario');
   var REASONS = {
     1: { Id: 1, Display: 'Tool wear', LongDisplay: 'Tool wear', Color: '#D32F2F', Category: 'Scrap', DetailsRequired: false },
     2: { Id: 2, Display: 'Dimension out', LongDisplay: 'Dimension out: can be re-machined', Description: 'can be re-machined', Color: '#FB8C00', Category: 'Fixable', DetailsRequired: false },
-    3: { Id: 3, Display: 'Surface defect', LongDisplay: 'Surface defect', Code: 'SD', Color: '#7B1FA2', Category: 'Scrap', DetailsRequired: true }
+    3: { Id: 3, Display: 'Surface defect', LongDisplay: 'Surface defect', Code: 'SD', Color: '#7B1FA2', Category: 'Scrap', DetailsRequired: true },
+    4: { Id: 4, Display: 'Metrology', LongDisplay: 'Metrology: set-up part sent to metrology before validation', Description: 'set-up part sent to metrology before validation', Color: '#1565C0', Category: 'Setup', DetailsRequired: false }
   };
 
   function pad (n) { return n < 10 ? '0' + n : '' + n; }
@@ -71,11 +72,11 @@ require('./scenario');
           upper: reportUpper,
           NbCycles: nbCycles,
           NbParts: nbCycles * PARTS_PER_CYCLE,
-          NbValid: nbCycles * PARTS_PER_CYCLE - 4,
-          NbSetup: 0,
+          NbValid: nbCycles * PARTS_PER_CYCLE - 6,
+          NbSetup: 2,
           NbScrap: 3,
           NbFixable: 1,
-          Reasons: [{ Id: 1, Number: 2 }, { Id: 3, Number: 1 }, { Id: 2, Number: 1 }],
+          Reasons: [{ Id: 4, Number: 2 }, { Id: 1, Number: 2 }, { Id: 3, Number: 1 }, { Id: 2, Number: 1 }],
           replacedBy: null
         }]
       };
@@ -208,12 +209,15 @@ require('./scenario');
     }
 
     // As the web service: the cycles and the parts of the range,
-    // scrap = reasons of category Scrap, fixable = reasons of category Fixable (+ FixableCount)
+    // scrap = reasons of category Scrap, fixable = reasons of category Fixable (+ FixableCount),
+    // set-up = reasons of category Setup (+ SetupCount)
     var cycles = cyclesIn(state, range.lower, upper);
     var nbScrap = 0;
     var nbFixable = Number(call.params.FixableCount) || 0;
+    var nbSetup = Number(call.params.SetupCount) || 0;
     reasons.forEach(function (r) {
       if (REASONS[r.Id].Category === 'Fixable') nbFixable += r.Number;
+      else if (REASONS[r.Id].Category === 'Setup') nbSetup += r.Number;
       else nbScrap += r.Number;
     });
     var report = {
@@ -223,7 +227,7 @@ require('./scenario');
       NbCycles: cycles.length,
       NbParts: cycles.length * PARTS_PER_CYCLE,
       NbValid: Number(call.params.ValidCount) || 0,
-      NbSetup: Number(call.params.SetupCount) || 0,
+      NbSetup: nbSetup,
       NbScrap: nbScrap,
       NbFixable: nbFixable,
       Details: call.params.Details,
