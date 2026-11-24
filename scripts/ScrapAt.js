@@ -2,14 +2,18 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Mocks of the scrap declaration:
-//  - `Scrap/At/Get?MachineId=<id>&At=<iso>`: the period to classify at a date/time
-//    (default: now), as the web service ScrapAt does: the scrap report that contains
-//    `At`, else the period after the latest report until now. `NextPeriod` is ignored,
-//    as by the web service.
+// Mocks of the scrap declaration, as the web service:
+//  - `Scrap/At/Get?MachineId=<id>[&At=<iso>]`: the period to classify at a date/time.
+//    No At: the current period, the latest cycles after the latest report.
+//    Else the latest version of the scrap report that contains At, with its own range,
+//    or the period after the previous report until the end of the last completed cycle.
+//    A report covers (lower, upper]: a cycle is counted in the report that contains its end,
+//    a cycle in progress is for the next report. `NextPeriod` is ignored, as by the web service.
 //  - `Scrap/ScrapSave/Post?MachineId=<id>` (POST body `{Range, ValidCount, Details?,
-//    Reasons: [{Id, Number}], Id?}`): saves the report in memory, `Id` being the report
-//    it replaces, so that `Scrap/At` returns it afterwards (prefilled quantities).
+//    Reasons: [{Id, Number}], Id?}`): saves the report in memory. The dates of a report never
+//    change: an update (`Id`) is a new report with the same range, which replaces the latest
+//    version of the report on this range. A range with no completed cycle, an open range,
+//    a changed range or an overlap with another report are refused.
 //
 // Scenario, per monitored machine: an operation slot started 6 hours ago (current),
 // one cycle every 6 minutes, 2 parts per cycle, and an existing report on its first
@@ -36,10 +40,10 @@ require('./scenario');
       + 'T' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':' + pad(d.getUTCSeconds()) + 'Z';
   }
   function rangeString (lower, upper, bounds) {
-    bounds = bounds || '[)';
+    bounds = bounds || '(]';
     return bounds[0] + (lower ? iso(lower) : '') + ',' + (upper ? iso(upper) : '') + bounds[1];
   }
-  // Parse "[a,b)" / "(a,b]" / "a;b" (the client sends both formats)
+  // Parse "[a,b)" / "(a,b]" / "a;b"
   function parseRange (s) {
     if (!s) return null;
     var str = String(s).trim();
@@ -52,6 +56,11 @@ require('./scenario');
   }
   // Round down to the minute, so that the scenario is stable between two requests
   function minute (d) { return new Date(Math.floor(d.getTime() / 60000) * 60000); }
+  function sameRange (a, b) {
+    return a.lower.getTime() === b.lower.getTime() && a.upper.getTime() === b.upper.getTime();
+  }
+  // Ranges (lower, upper]
+  function overlaps (a, b) { return a.lower < b.upper && b.lower < a.upper; }
 
   // Per machine state: operation slot start and saved reports (lazy, relative to the first request)
   var machines = {};
@@ -96,11 +105,13 @@ require('./scenario');
     return state.reports.filter(function (r) { return !r.replacedBy; });
   }
 
-  // Cycles whose end is in (lower, upper]: one every CYCLE_MINUTES from the slot start
+  // Completed cycles whose end is in (lower, upper]: one every CYCLE_MINUTES from the slot start,
+  // the cycle in progress (end after now) is not completed
   function cyclesIn (state, lower, upper) {
     var cycles = [];
     var period = CYCLE_MINUTES * 60000;
-    for (var t = state.slotLower.getTime() + period; t <= upper.getTime(); t += period) {
+    var now = Date.now();
+    for (var t = state.slotLower.getTime() + period; t <= upper.getTime() && t <= now; t += period) {
       if (lower.getTime() < t) {
         cycles.push({ begin: new Date(t - period), end: new Date(t) });
       }
@@ -112,7 +123,7 @@ require('./scenario');
     return {
       Current: true,
       Display: 'OP1 - Housing',
-      Range: rangeString(state.slotLower, null),
+      Range: rangeString(state.slotLower, null, '[)'),
       Operation: { Id: 13157, Display: 'OP1 - Housing' }
     };
   }
@@ -145,39 +156,52 @@ require('./scenario');
     var reports = activeReports(state);
     var response = { Current: current, At: iso(at), OperationSlot: operationSlot(state) };
 
-    // A report that contains At
-    var matching = reports.find(function (r) { return r.lower <= at && at < r.upper; });
-    if (matching) {
-      response.Current = false;
-      response.Range = rangeString(matching.lower, matching.upper);
-      // As the web service: the whole operation slot
-      response.ExtendedRange = rangeString(state.slotLower, null);
-      response.FullCycleCount = matching.NbCycles;
-      response.TotalCount = matching.NbParts;
-      response.ValidCount = matching.NbValid;
-      response.SetupCount = matching.NbSetup;
-      response.ScrapCount = matching.NbScrap;
-      response.FixableCount = matching.NbFixable;
-      response.UnclassifiedCount = matching.NbParts - matching.NbValid - matching.NbSetup - matching.NbScrap - matching.NbFixable;
-      response.ScrapReport = { Id: matching.Id, Reasons: reasonsOf(matching) };
-      return response;
+    // The latest version of the report that contains At (not for the current period)
+    if (!current) {
+      var matching = reports
+        .filter(function (r) { return r.lower < at && at <= r.upper; })
+        .sort(function (a, b) { return b.Id - a.Id; })[0];
+      if (matching) {
+        response.Current = false;
+        response.Range = rangeString(matching.lower, matching.upper);
+        response.ExtendedRange = response.Range;
+        response.FullCycleCount = matching.NbCycles;
+        response.TotalCount = matching.NbParts;
+        response.ValidCount = matching.NbValid;
+        response.SetupCount = matching.NbSetup;
+        response.ScrapCount = matching.NbScrap;
+        response.FixableCount = matching.NbFixable;
+        response.UnclassifiedCount = matching.NbParts - matching.NbValid - matching.NbSetup - matching.NbScrap - matching.NbFixable;
+        response.ScrapReport = { Id: matching.Id, Reasons: reasonsOf(matching) };
+        return response;
+      }
     }
 
-    // Else the period after the latest report before At, until now
+    // New report: from the end of the previous report, until the next report (not for the current period) or now
     var lower = state.slotLower;
     reports.forEach(function (r) {
       if (r.upper <= at && lower < r.upper) lower = r.upper;
     });
-    response.ExtendedRange = rangeString(lower, null, '(]');
-    var cycles = cyclesIn(state, lower, now);
+    var limit = now;
+    var after = null;
+    if (!current) {
+      reports.forEach(function (r) {
+        if (at <= r.lower && (!after || r.lower < after.lower)) after = r;
+      });
+      if (after && after.lower < limit) limit = after.lower;
+    }
+    response.Current = !after;
+    var cycles = cyclesIn(state, lower, limit);
     if (cycles.length === 0) {
-      response.Range = response.ExtendedRange;
+      response.Range = '';
+      response.ExtendedRange = lower < limit ? rangeString(lower, limit) : '';
       response.FullCycleCount = 0;
       response.TotalCount = 0;
       return response;
     }
-    response.Current = true;
-    response.Range = rangeString(cycles[0].begin, cycles[cycles.length - 1].end);
+    var lastEnd = cycles[cycles.length - 1].end;
+    response.ExtendedRange = rangeString(lower, lastEnd);
+    response.Range = rangeString(cycles[0].begin, lastEnd, '[]');
     response.FullCycleCount = cycles.length;
     response.TotalCount = cycles.length * PARTS_PER_CYCLE;
     response.UnclassifiedCount = response.TotalCount;
@@ -191,13 +215,37 @@ require('./scenario');
     var state = getMachine(machineId);
 
     var range = parseRange(call.params.Range);
-    if (!range || !range.lower) {
-      return { __status: 400, body: MOCK.errorBody('Invalid Range', 'WrongRequestParameter') };
+    if (!range || !range.lower || !range.upper) {
+      return { __status: 400, body: MOCK.errorBody('The range of a scrap report must be bounded', 'WrongRequestParameter') };
     }
-    var now = new Date();
-    var upper = range.upper || now;
     if (range.lower < state.slotLower) {
       return { __status: 400, body: MOCK.errorBody('Scrap report not included in a single operation slot', 'WrongRequestParameter') };
+    }
+
+    // An update is a new report with the same range, which replaces the latest version on this range
+    var active = activeReports(state).filter(function (r) { return overlaps(r, range); });
+    var updated = null;
+    var displayedId = Number(call.params.Id);
+    if (displayedId) {
+      var displayed = state.reports.find(function (r) { return r.Id === displayedId; });
+      if (!displayed) {
+        return { __status: 400, body: MOCK.errorBody('Unknown scrap report ' + displayedId, 'WrongRequestParameter') };
+      }
+      if (!sameRange(displayed, range)) {
+        return { __status: 400, body: MOCK.errorBody('The range of a scrap report can\'t be changed', 'WrongRequestParameter') };
+      }
+      updated = active
+        .filter(function (r) { return sameRange(r, range); })
+        .sort(function (a, b) { return b.Id - a.Id; })[0] || displayed;
+    }
+    var overlapping = active.find(function (r) { return !updated || !sameRange(r, range); });
+    if (overlapping) {
+      return { __status: 400, body: MOCK.errorBody('The scrap report overlaps another scrap report', 'WrongRequestParameter') };
+    }
+
+    var cycles = cyclesIn(state, range.lower, range.upper);
+    if (cycles.length === 0) {
+      return { __status: 400, body: MOCK.errorBody('No completed cycle in the period of the scrap report', 'WrongRequestParameter') };
     }
 
     var reasons = (call.params.Reasons || []).map(function (r) {
@@ -211,7 +259,6 @@ require('./scenario');
     // As the web service: the cycles and the parts of the range,
     // scrap = reasons of category Scrap, fixable = reasons of category Fixable (+ FixableCount),
     // set-up = reasons of category Setup (+ SetupCount)
-    var cycles = cyclesIn(state, range.lower, upper);
     var nbScrap = 0;
     var nbFixable = Number(call.params.FixableCount) || 0;
     var nbSetup = Number(call.params.SetupCount) || 0;
@@ -223,7 +270,7 @@ require('./scenario');
     var report = {
       Id: nextReportId++,
       lower: range.lower,
-      upper: upper,
+      upper: range.upper,
       NbCycles: cycles.length,
       NbParts: cycles.length * PARTS_PER_CYCLE,
       NbValid: Number(call.params.ValidCount) || 0,
@@ -234,10 +281,8 @@ require('./scenario');
       Reasons: reasons,
       replacedBy: null
     };
-    var replacedId = Number(call.params.Id);
-    if (replacedId) {
-      var replaced = state.reports.find(function (r) { return r.Id === replacedId; });
-      if (replaced) replaced.replacedBy = report.Id;
+    if (updated) {
+      updated.replacedBy = report.Id;
     }
     state.reports.push(report);
     return { Revision: { Id: nextRevisionId++ } };
