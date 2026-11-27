@@ -15,21 +15,22 @@
 require('./_helpers');
 
 (function () {
-  // 3 reason categories
-  var PLANNED   = { id: 100, display: 'Planned',   color: '#5C6BC0' };
-  var UNPLANNED = { id: 200, display: 'Unplanned', color: '#D32F2F' };
-  var QUALITY   = { id: 300, display: 'Quality',   color: '#FB8C00' };
+  // 3 reason categories: color of the reason group, and a lighter color of its reasons
+  var PLANNED   = { id: 100, display: 'Planned',   color: '#5C6BC0', reasonColor: '#9FA8DA' };
+  var UNPLANNED = { id: 200, display: 'Unplanned', color: '#D32F2F', reasonColor: '#EF9A9A' };
+  var QUALITY   = { id: 300, display: 'Quality',   color: '#FB8C00', reasonColor: '#FFCC80' };
 
   function r (id, display, group, alwaysSecondLevel) {
     return {
       Id: id,
       ClassificationId: String(id),
       Display: display,
-      Color: group.color,
+      Color: group.reasonColor,
       ReasonScore: 50,
       DetailsRequired: false,
       AlwaysSecondLevel: !!alwaysSecondLevel,
       ReasonGroupDisplay: group.display,
+      ReasonGroupColor: group.color,
       ReasonGroupId: group.id
     };
   }
