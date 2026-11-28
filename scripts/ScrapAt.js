@@ -194,7 +194,8 @@ require('./scenario');
     var cycles = cyclesIn(state, lower, limit);
     if (cycles.length === 0) {
       response.Range = '';
-      response.ExtendedRange = lower < limit ? rangeString(lower, limit) : '';
+      // Open when the end of the previous report is not before now
+      response.ExtendedRange = lower < limit ? rangeString(lower, limit) : rangeString(lower, null, '()');
       response.FullCycleCount = 0;
       response.TotalCount = 0;
       return response;
