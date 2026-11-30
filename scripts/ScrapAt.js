@@ -9,6 +9,8 @@
 //    or the period after the previous report until the end of the last completed cycle.
 //    A report covers (lower, upper]: a cycle is counted in the report that contains its end,
 //    a cycle in progress is for the next report. `NextPeriod` is ignored, as by the web service.
+//    With no operation at At (before the operation slot): the period between the operations,
+//    in OperationSlot (no Operation) and ExtendedRange, with no part.
 //  - `Scrap/ScrapSave/Post?MachineId=<id>` (POST body `{Range, ValidCount, Details?,
 //    Reasons: [{Id, Number}], Id?}`): saves the report in memory. The dates of a report never
 //    change: an update (`Id`) is a new report with the same range, which replaces the latest
@@ -147,7 +149,17 @@ require('./scenario');
       return { __status: 400, body: MOCK.errorBody('Invalid At', 'WrongRequestParameter') };
     }
     if (at < state.slotLower) {
-      return { __status: 400, body: MOCK.errorBody('No operation slot at the specified time', 'NotApplicable') };
+      // No operation before the operation slot: the period with no operation, no part to declare
+      var noOperationRange = rangeString(null, state.slotLower, '()');
+      return {
+        Current: false,
+        At: iso(at),
+        OperationSlot: { Current: false, Range: noOperationRange },
+        Range: '',
+        ExtendedRange: noOperationRange,
+        FullCycleCount: 0,
+        TotalCount: 0
+      };
     }
     if (now < at) {
       at = now;
