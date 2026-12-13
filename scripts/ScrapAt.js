@@ -298,6 +298,9 @@ require('./scenario');
       updated.replacedBy = report.Id;
     }
     state.reports.push(report);
+    // For the mock of Scrap/CurrentShift
+    MOCK.declaredScrap = MOCK.declaredScrap || {};
+    MOCK.declaredScrap[machineId] = (MOCK.declaredScrap[machineId] || 0) + nbScrap - (updated ? updated.NbScrap : 0);
     return { Revision: { Id: nextRevisionId++ } };
   }, { delay: 300, method: 'post' });
 })(typeof window !== 'undefined' ? window : globalThis);

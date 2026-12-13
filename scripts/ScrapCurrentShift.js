@@ -4,6 +4,7 @@
 
 // Mock for `Scrap/CurrentShift?MachineId=<machineId>`: scrap counters of the
 // current shift (sum of the operation slot counters of the current day and shift).
+// The scrap parts declared with the mock of ScrapSave (ScrapAt.js) are added.
 // Machine 4 (non-monitored) has no shift: the day counters are returned.
 
 require('./_helpers');
@@ -20,7 +21,7 @@ MOCK.respond('Scrap/CurrentShift', function (call) {
     ReportedCount: 80 * machineId,
     ValidCount: 80 * machineId - 7 * machineId,
     SetupCount: 2 * machineId,
-    ScrapCount: 4 * machineId,
+    ScrapCount: 4 * machineId + ((MOCK.declaredScrap || {})[machineId] || 0),
     FixableCount: machineId
   };
   if (machineId !== 4) {
