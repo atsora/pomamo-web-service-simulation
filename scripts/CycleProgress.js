@@ -15,6 +15,7 @@
 require('./_helpers');
 
 var CycleProgressJSON1 = {
+  DataTime: '{{now}}',
   ConfigGroup: 'main',
   Operation: { Id: 1001, Display: 'OP-1001' },
   EstimatedCycleEndDateTime: '{{now+8m}}',
@@ -58,6 +59,7 @@ var CycleProgressJSON1 = {
 };
 
 var CycleProgressJSON2 = {
+  DataTime: '{{now}}',
   ConfigGroup: 'main',
   Operation: { Id: 1002, Display: 'OP-1002' },
   EstimatedCycleEndDateTime: '{{now+5m}}',
@@ -101,6 +103,7 @@ var CycleProgressJSON2 = {
 };
 
 var CycleProgressJSON3 = {
+  DataTime: '{{now}}',
   ConfigGroup: 'main',
   Operation: { Id: 1003, Display: 'OP-1003' },
   EstimatedCycleEndDateTime: '{{now+1m}}',
@@ -145,6 +148,7 @@ var CycleProgressJSON3 = {
 
 // Default for Machine 4 (id 4) and any other unknown machine: idle, no events.
 var CycleProgressDefault = {
+  DataTime: '{{now}}',
   ConfigGroup: 'main',
   Operation: null,
   EstimatedCycleEndDateTime: null,
